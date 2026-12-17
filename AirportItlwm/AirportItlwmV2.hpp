@@ -230,6 +230,7 @@ public:
     IOPCIDevice *pciNub;
     IONetworkStats *fpNetStats;
     AirportItlwmEthernetInterface *bsdInterface;
+    bool eapDataPathOpen = false; // WCL-EXPERIMENT: BSD data path opened early for 802.1X
     #ifdef AIRPORT_WCL
     IO80211InfraInterface *fNetIf;
 #else

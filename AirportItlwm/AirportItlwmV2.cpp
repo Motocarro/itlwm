@@ -95,6 +95,18 @@ eventHandler(struct ieee80211com *ic, int msgCode, void *data)
     if (!interface)
         return;
 #ifdef AIRPORT_WCL
+    // WCL-EXPERIMENT: for 802.1X, macOS's eapolclient must be able to write EAPOL frames to en2
+    // BEFORE the key handshake finishes. The BSD interface is normally only marked UP/RUNNING (and its
+    // output thread started) once the link goes active, which for 802.1X never happens without EAP.
+    // Open that path right after association; net80211 still blocks all non-EAPOL data until the port opens.
+    if (msgCode == IEEE80211_EVT_STA_ASSOC_DONE && ic->ic_wcl_enterprise &&
+        that->bsdInterface && !that->eapDataPathOpen) {
+#ifdef __PRIVATE_SPI__
+        that->bsdInterface->startOutputThread();
+#endif
+        that->bsdInterface->setLinkState(kIO80211NetworkLinkUp);
+        that->eapDataPathOpen = true;
+    }
     static_cast<AirportItlwmSkywalkInterface *>(interface)->handleWCLEvent(msgCode, data);
 #else
     switch (msgCode) {
@@ -647,8 +659,10 @@ setLinkStatus(UInt32 status, const IONetworkMedium * activeMedium, UInt64 speed,
     if (fNetIf) {
         if (status & kIONetworkLinkActive) {
 #ifdef __PRIVATE_SPI__
-            bsdInterface->startOutputThread();
+            if (!eapDataPathOpen) // WCL-EXPERIMENT: already started early for 802.1X
+                bsdInterface->startOutputThread();
 #endif
+            eapDataPathOpen = false;
             getCommandGate()->runAction(setLinkStateGated, (void *)kIO80211NetworkLinkUp, (void *)0);
 //            fNetIf->setLinkQualityMetric(100);
         } else if (!(status & kIONetworkLinkNoNetworkChange)) {
@@ -656,6 +670,7 @@ setLinkStatus(UInt32 status, const IONetworkMedium * activeMedium, UInt64 speed,
             bsdInterface->stopOutputThread();
             bsdInterface->flushOutputQueue();
 #endif
+            eapDataPathOpen = false;
             ifq_flush(&ifq->if_snd);
             mq_purge(&fHalService->get80211Controller()->ic_mgtq);
             getCommandGate()->runAction(setLinkStateGated, (void *)kIO80211NetworkLinkDown, (void *)fHalService->get80211Controller()->ic_deauth_reason);

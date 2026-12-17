@@ -626,6 +626,11 @@ void AirportItlwmSkywalkInterface::handleWCLLink(bool up)
     if (wclStopping)
         return;
     portAuthorized = up;
+    if (up && fHalService->get80211Controller()->ic_wcl_enterprise) {
+        AirportWCL::SupplicantEvent event = {};
+        event.version = 1;
+        instance->postMessage(this, AirportWCL::Supplicant, &event, sizeof(event), true);
+    }
     if (!up && wclLinkIndicated) {
         AirportWCL::LinkStatusEvent event = {};
         memcpy(event.bssid, joinBSSID, sizeof(event.bssid));
